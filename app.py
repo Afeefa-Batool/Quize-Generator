@@ -6,9 +6,11 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+MODEL_ID = "openai/gpt-oss-120b"
+
 st.set_page_config(page_title="AI Quiz Generator", page_icon="🧠", layout="centered")
 st.title("🧠 AI Quiz Generator")
-st.caption("Powered by Groq LPU Inference (Free Tier Models)")
+st.caption(f"Powered by Groq (`{MODEL_ID}`)")
 
 # --- Sidebar Configuration ---
 with st.sidebar:
@@ -20,14 +22,13 @@ with st.sidebar:
         help="Get a free API key at console.groq.com",
     )
 
-    model_choice = st.selectbox(
-        "Free Tier Model",
-        options=[
-            "llama-3.1-8b-instant",   # Fast, highest free-tier daily quota
-            "openai/gpt-oss-20b",     # Lightweight reasoning model
-            "openai/gpt-oss-120b",    # High-capability reasoning model
-        ],
-        index=0,
+    st.info(f"**Active Model:** `{MODEL_ID}`")
+
+    reasoning_effort = st.selectbox(
+        "Reasoning Effort",
+        options=["low", "medium", "high"],
+        index=1,
+        help="Controls how deeply the model thinks before generating questions.",
     )
 
     num_questions = st.slider("Number of Questions", min_value=3, max_value=15, value=5)
@@ -40,7 +41,9 @@ if "submitted" not in st.session_state:
     st.session_state.submitted = False
 
 # --- Quiz Generation Function ---
-def generate_quiz(topic: str, count: int, level: str, model: str, key: str) -> list:
+def generate_quiz(
+    topic: str, count: int, level: str, effort: str, key: str
+) -> list:
     client = Groq(api_key=key)
 
     system_prompt = (
@@ -59,13 +62,15 @@ def generate_quiz(topic: str, count: int, level: str, model: str, key: str) -> l
     )
 
     response = client.chat.completions.create(
-        model=model,
+        model=MODEL_ID,
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ],
         response_format={"type": "json_object"},
-        temperature=0.5,
+        reasoning_effort=effort,
+        reasoning_format="hidden",
+        temperature=0.6,
     )
 
     content = response.choices[0].message.content
@@ -84,13 +89,13 @@ if st.button("Generate Quiz", type="primary", use_container_width=True):
     elif not topic.strip():
         st.warning("Please enter a topic first.")
     else:
-        with st.spinner("Generating questions..."):
+        with st.spinner(f"Generating questions with {MODEL_ID}..."):
             try:
                 st.session_state.quiz_data = generate_quiz(
                     topic=topic.strip(),
                     count=num_questions,
                     level=difficulty,
-                    model=model_choice,
+                    effort=reasoning_effort,
                     key=api_key.strip(),
                 )
                 st.session_state.submitted = False
@@ -103,10 +108,9 @@ if st.session_state.quiz_data:
     questions = st.session_state.quiz_data
 
     with st.form("quiz_form"):
-        user_answers = {}
         for idx, q in enumerate(questions):
             st.markdown(f"**{idx + 1}. {q['question']}**")
-            user_answers[idx] = st.radio(
+            st.radio(
                 label=f"Select answer for question {idx + 1}",
                 options=q["options"],
                 key=f"q_{idx}",
@@ -115,8 +119,7 @@ if st.session_state.quiz_data:
             )
             st.write("")
 
-        submitted = st.form_submit_button("Submit Answers", type="primary")
-        if submitted:
+        if st.form_submit_button("Submit Answers", type="primary"):
             st.session_state.submitted = True
 
     # --- Evaluation & Feedback ---
